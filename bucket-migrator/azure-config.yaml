@@ -1,0 +1,25 @@
+# Azure Blob Storage Configuration
+# This configuration is used for connecting to Azure Blob Storage or Azurite (Azure emulator)
+# Environment variables can override these values
+
+provider: azure
+
+# Azure-specific configuration
+azureAccountName: devstoreaccount1
+azureAccountKey: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+azureEndpoint: http://localhost:10000
+
+# Azurite endpoint (set via AZURE_STORAGE_ACCOUNT and AZURE_STORAGE_KEY environment variables)
+# Default endpoint for Azurite: http://127.0.0.1:10000/devstoreaccount1
+# For production Azure: Use your actual storage account name and key
+
+# Usage example:
+# For local development with Azurite:
+#   - azure_account_name: devstoreaccount1 (default Azurite account)
+#   - azure_account_key: <well-known Azurite key>
+#   - Endpoint is automatically determined: http://127.0.0.1:10000/devstoreaccount1
+#
+# For production Azure Blob Storage:
+#   - azure_account_name: your-storage-account-name
+#   - azure_account_key: your-account-key
+#   - Endpoint is automatically determined: https://your-storage-account-name.blob.core.windows.net/

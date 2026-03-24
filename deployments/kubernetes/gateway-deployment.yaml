@@ -1,0 +1,234 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudless-blob
+  labels:
+    istio-injection: enabled
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bucket-gateway-config
+  namespace: cloudless-blob
+data:
+  config.yaml: |
+    server:
+      port: 8080
+      read_timeout: 30s
+      write_timeout: 30s
+
+    routing:
+      store_type: postgres
+      postgres_url: postgres://routing:password@postgres:5432/routing
+      cache_ttl: 5m
+
+    auth:
+      spiffe_enabled: true
+      access_keys_enabled: true
+      abac_endpoint: http://abac-service:8080/v1/authorize
+
+    observability:
+      metrics_enabled: true
+      metrics_port: 9090
+      log_level: info
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: bucket-gateway
+  template:
+    metadata:
+      labels:
+        app: bucket-gateway
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: bucket-gateway
+      containers:
+      - name: gateway
+        image: atoms/bucket-gateway:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        - containerPort: 9090
+          name: metrics
+          protocol: TCP
+        env:
+        - name: PORT
+          value: "8080"
+        - name: CONFIG_FILE
+          value: /etc/gateway/config.yaml
+        - name: AWS_REGION
+          value: us-east-1
+        - name: AZURE_STORAGE_ACCOUNT
+          valueFrom:
+            secretKeyRef:
+              name: cloud-credentials
+              key: azure_account
+        - name: AZURE_STORAGE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: cloud-credentials
+              key: azure_key
+        - name: GCP_PROJECT_ID
+          value: atoms-production
+        volumeMounts:
+        - name: config
+          mountPath: /etc/gateway
+          readOnly: true
+        - name: gcp-credentials
+          mountPath: /var/secrets/gcp
+          readOnly: true
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: 2000m
+            memory: 2Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: config
+        configMap:
+          name: bucket-gateway-config
+      - name: gcp-credentials
+        secret:
+          secretName: gcp-service-account
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 8080
+    protocol: TCP
+    name: http
+  - port: 9090
+    targetPort: 9090
+    protocol: TCP
+    name: metrics
+  selector:
+    app: bucket-gateway
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: bucket-gateway
+  minReplicas: 3
+  maxReplicas: 20
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  - type: Pods
+    pods:
+      metric:
+        name: http_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "1000"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: bucket-gateway
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+spec:
+  hosts:
+  - bucket-gateway
+  - bucket-gateway.cloudless-blob.svc.cluster.local
+  http:
+  - match:
+    - uri:
+        prefix: "/"
+    route:
+    - destination:
+        host: bucket-gateway
+        port:
+          number: 80
+    timeout: 300s
+    retries:
+      attempts: 3
+      perTryTimeout: 100s
+      retryOn: 5xx,reset,connect-failure,refused-stream
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+spec:
+  host: bucket-gateway
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 1000
+      http:
+        http1MaxPendingRequests: 1000
+        http2MaxRequests: 1000
+        maxRequestsPerConnection: 10
+    loadBalancer:
+      simple: LEAST_REQUEST
+    outlierDetection:
+      consecutiveErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50

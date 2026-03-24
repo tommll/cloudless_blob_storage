@@ -1,0 +1,37 @@
+apiVersion: storage.atoms.co/v1alpha1
+kind: Migration
+metadata:
+  name: migrate-data-azure-to-minio
+spec:
+  # Reference to the logical bucket being migrated
+  bucketRef:
+    name: my-azure-data
+
+  # Source bucket location (Azure)
+  source:
+    provider: azure
+    region: eastus
+    physicalName: my-azure-bucket-2
+
+  # Destination bucket location (MinIO)
+  destination:
+    provider: aws 
+    region: us-east-1
+    physicalName: my-minio-bucket-3
+
+  # Migration strategy
+  strategy:
+    # Number of parallel workers for copying
+    copyWorkers: 20
+
+    # Run final sync before cutover
+    syncBeforeCutover: true
+
+    # Delete source bucket after successful migration
+    deleteSourceAfter: false
+
+  # Optional: Schedule for sync operations (cron format)
+  # schedule: "*/5 * * * *"  # Every 5 minutes
+
+  # Pause migration if needed
+  paused: false

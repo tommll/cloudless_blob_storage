@@ -1,0 +1,317 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bucket-operator
+  namespace: cloudless-blob
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bucket-operator
+rules:
+- apiGroups:
+  - storage.atoms.co
+  resources:
+  - buckets
+  - buckets/status
+  - buckets/finalizers
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - storage.atoms.co
+  resources:
+  - migrations
+  - migrations/status
+  - migrations/finalizers
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - events
+  - configmaps
+  verbs:
+  - create
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bucket-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bucket-operator
+subjects:
+- kind: ServiceAccount
+  name: bucket-operator
+  namespace: cloudless-blob
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bucket-operator
+  namespace: cloudless-blob
+  labels:
+    app: bucket-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bucket-operator
+  template:
+    metadata:
+      labels:
+        app: bucket-operator
+    spec:
+      serviceAccountName: bucket-operator
+      containers:
+      - name: operator
+        image: atoms/bucket-operator:latest
+        imagePullPolicy: IfNotPresent
+        command:
+        - /bucket-operator
+        args:
+        - --leader-elect
+        - --metrics-bind-address=:8080
+        - --health-probe-bind-address=:8081
+        ports:
+        - containerPort: 8080
+          name: metrics
+        - containerPort: 8081
+          name: health
+        env:
+        - name: AWS_REGION
+          value: us-east-1
+        - name: GATEWAY_ENDPOINT
+          value: http://bucket-gateway.cloudless-blob.svc.cluster.local
+        volumeMounts:
+        - name: gcp-credentials
+          mountPath: /var/secrets/gcp
+          readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+          initialDelaySeconds: 5
+          periodSeconds: 10
+      volumes:
+      - name: gcp-credentials
+        secret:
+          secretName: gcp-service-account
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bucket-operator-metrics
+  namespace: cloudless-blob
+spec:
+  ports:
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  selector:
+    app: bucket-operator
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: buckets.storage.atoms.co
+spec:
+  group: storage.atoms.co
+  names:
+    kind: Bucket
+    listKind: BucketList
+    plural: buckets
+    singular: bucket
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required:
+            - logicalName
+            - provider
+            - region
+            properties:
+              logicalName:
+                type: string
+              provider:
+                type: string
+                enum:
+                - aws
+                - azure
+                - gcp
+              region:
+                type: string
+              physicalName:
+                type: string
+              readOnly:
+                type: boolean
+                default: false
+          status:
+            type: object
+            properties:
+              phase:
+                type: string
+              physicalName:
+                type: string
+              url:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Logical Name
+      type: string
+      jsonPath: .spec.logicalName
+    - name: Provider
+      type: string
+      jsonPath: .spec.provider
+    - name: Region
+      type: string
+      jsonPath: .spec.region
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: migrations.storage.atoms.co
+spec:
+  group: storage.atoms.co
+  names:
+    kind: Migration
+    listKind: MigrationList
+    plural: migrations
+    singular: migration
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required:
+            - bucketRef
+            - source
+            - destination
+            properties:
+              bucketRef:
+                type: object
+                required:
+                - name
+                properties:
+                  name:
+                    type: string
+              source:
+                type: object
+                required:
+                - provider
+                - physicalName
+                properties:
+                  provider:
+                    type: string
+                  region:
+                    type: string
+                  physicalName:
+                    type: string
+              destination:
+                type: object
+                required:
+                - provider
+                - physicalName
+                properties:
+                  provider:
+                    type: string
+                  region:
+                    type: string
+                  physicalName:
+                    type: string
+              paused:
+                type: boolean
+                default: false
+          status:
+            type: object
+            properties:
+              phase:
+                type: string
+              progress:
+                type: object
+                properties:
+                  totalObjects:
+                    type: integer
+                    format: int64
+                  copiedObjects:
+                    type: integer
+                    format: int64
+                  percentComplete:
+                    type: number
+                    format: double
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Bucket
+      type: string
+      jsonPath: .spec.bucketRef.name
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+    - name: Progress
+      type: number
+      jsonPath: .status.progress.percentComplete
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp

@@ -1,0 +1,96 @@
+version: '3.8'
+
+services:
+  # Azure Blob Storage Emulator (Azurite)
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    container_name: cloudless-blob-azurite
+    ports:
+      - "10000:10000"  # Blob service
+      - "10001:10001"  # Queue service
+      - "10002:10002"  # Table service
+    volumes:
+      - azurite-data:/data
+    command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --loose
+    networks:
+      - cloudless-blob
+
+  # PostgreSQL for routing table
+  postgres:
+    image: postgres:15-alpine
+    container_name: cloudless-blob-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: routing
+      POSTGRES_USER: routing
+      POSTGRES_PASSWORD: password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deployments/kubernetes/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - cloudless-blob
+
+  # MinIO (S3-compatible for AWS testing)
+  minio:
+    image: minio/minio:latest
+    container_name: cloudless-blob-minio
+    ports:
+      - "9000:9000"    # API
+      - "9001:9001"    # Console
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio-data:/data
+    command: server /data --console-address ":9001"
+    networks:
+      - cloudless-blob
+
+  # Bucket Gateway (our application)
+  bucket-gateway:
+    build:
+      context: ./bucket-gateway
+      dockerfile: Dockerfile
+      args:
+        HTTP_PROXY: ${HTTP_PROXY}
+        HTTPS_PROXY: ${HTTPS_PROXY}
+        NO_PROXY: ${NO_PROXY}
+    container_name: cloudless-blob-gateway
+    ports:
+      - "8083:8083"
+    environment:
+      # Azure (Azurite)
+      AZURE_STORAGE_ACCOUNT: devstoreaccount1
+      AZURE_STORAGE_KEY: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+      AZURE_BLOB_ENDPOINT: http://azurite:10000/devstoreaccount1
+
+      # AWS (MinIO)
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_ENDPOINT: http://minio:9000
+      AWS_REGION: us-east-1
+
+      # PostgreSQL
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: routing
+      POSTGRES_USER: routing
+      POSTGRES_PASSWORD: password
+
+      PORT: 8083
+    depends_on:
+      - azurite
+      - postgres
+      - minio
+    networks:
+      - cloudless-blob
+
+volumes:
+  azurite-data:
+  postgres-data:
+  minio-data:
+
+networks:
+  cloudless-blob:
+    driver: bridge

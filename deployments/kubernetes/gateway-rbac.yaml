@@ -1,0 +1,36 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudless-blob
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bucket-gateway
+  namespace: cloudless-blob
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: bucket-gateway-migrations
+rules:
+- apiGroups: ["storage.atoms.co"]
+  resources: ["migrations"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["storage.atoms.co"]
+  resources: ["migrations/status"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bucket-gateway-migrations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: bucket-gateway-migrations
+subjects:
+- kind: ServiceAccount
+  name: bucket-gateway
+  namespace: cloudless-blob

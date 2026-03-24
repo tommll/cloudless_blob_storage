@@ -1,0 +1,20 @@
+# MinIO/AWS S3 Configuration
+# This configuration is used for connecting to MinIO (S3-compatible storage)
+# Environment variables can override these values
+
+provider: aws
+
+# AWS/MinIO-specific configuration
+awsEndpoint: http://127.0.0.1:9000
+awsRegion: us-east-1
+awsAccessKeyID: minioadmin
+awsSecretAccessKey: minioadmin
+
+
+# MinIO endpoint (set via AWS_ENDPOINT environment variable)
+# Default: http://127.0.0.1:9000
+# For production MinIO: http://minio-server:9000
+# For AWS S3: leave unset to use default S3 endpoint
+
+# Usage example:
+# Or use the default values above for local development

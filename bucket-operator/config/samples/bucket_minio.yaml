@@ -1,0 +1,9 @@
+apiVersion: storage.atoms.co/v1alpha1
+kind: Bucket
+metadata:
+  name: my-minio-bucket
+spec:
+  logicalName: my-minio-data
+  provider: aws  # MinIO is S3-compatible, so use aws provider
+  region: us-east-1
+  physicalName: my-minio-bucket-3  # MinIO bucket name

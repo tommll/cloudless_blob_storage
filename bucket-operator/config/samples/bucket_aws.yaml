@@ -1,0 +1,36 @@
+apiVersion: storage.atoms.co/v1alpha1
+kind: Bucket
+metadata:
+  name: my-aws-bucket
+spec:
+  # The logical name exposed to clients
+  logicalName: my-app-data
+
+  # Cloud provider: aws, azure, or gcp
+  provider: aws
+
+  # Cloud region
+  region: us-east-1
+
+  # Optional: Specify physical bucket name (if omitted, will be auto-generated)
+  # physicalName: my-custom-bucket-name-12345
+
+  # Optional: Mark as read-only (used during migrations)
+  # readOnly: false
+
+  # Optional: Lifecycle policies
+  # lifecycle:
+  #   rules:
+  #     - id: delete-old-logs
+  #       prefix: logs/
+  #       expirationDays: 30
+
+  # Optional: Access control
+  # accessControl:
+  #   allowedPrincipals:
+  #     - "spiffe://example.com/service/frontend"
+  #   publicRead: false
+
+  # Optional: Versioning
+  # versioning:
+  #   enabled: true

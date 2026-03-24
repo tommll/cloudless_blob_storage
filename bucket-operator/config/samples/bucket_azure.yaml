@@ -1,0 +1,9 @@
+apiVersion: storage.atoms.co/v1alpha1
+kind: Bucket
+metadata:
+  name: my-azure-bucket
+spec:
+  logicalName: my-azure-data
+  provider: azure
+  region: eastus
+  physicalName: my-azure-bucket-2

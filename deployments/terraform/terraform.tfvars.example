@@ -1,0 +1,67 @@
+# Example Terraform variables file
+# Copy to terraform.tfvars and fill in your values
+
+environment = "prod"
+
+# AWS Configuration
+aws_region = "us-east-1"
+aws_buckets = {
+  "analytics-data" = {
+    versioning_enabled = true
+    lifecycle_rules = [
+      {
+        id                   = "archive-old-data"
+        prefix               = "events/"
+        expiration_days      = 730
+        transition_to_glacier = 90
+      }
+    ]
+  }
+  "ml-datasets" = {
+    versioning_enabled = true
+    lifecycle_rules    = []
+  }
+  "user-uploads" = {
+    versioning_enabled = false
+    lifecycle_rules = [
+      {
+        id                   = "delete-temp-files"
+        prefix               = "temp/"
+        expiration_days      = 7
+        transition_to_glacier = 0
+      }
+    ]
+  }
+}
+
+# Azure Configuration
+azure_subscription_id = "00000000-0000-0000-0000-000000000000"
+azure_location        = "eastus"
+azure_buckets = {
+  "logs" = {
+    public_access = "private"
+  }
+  "metrics" = {
+    public_access = "private"
+  }
+}
+
+# GCP Configuration
+gcp_project_id = "atoms-production"
+gcp_region     = "us-central1"
+gcp_buckets = {
+  "backups" = {
+    storage_class = "STANDARD"
+    versioning    = true
+  }
+  "archives" = {
+    storage_class = "COLDLINE"
+    versioning    = false
+  }
+}
+
+# Application version
+app_version = "v1.0.0"
+
+# Kubernetes
+kubeconfig_path = "~/.kube/config"
