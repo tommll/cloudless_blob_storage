@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -162,9 +165,47 @@ type InMemoryRoutingStore struct {
 
 func newRoutingStore(config RoutingStoreConfig) RoutingStore {
 	// TODO: Support PostgreSQL, etcd, etc.
-	return &InMemoryRoutingStore{
+	store := &InMemoryRoutingStore{
 		routes: make(map[string]*BucketRoute),
 	}
+
+	// In a cluster the bucket-operator writes the routing table. Outside one
+	// there is nothing to write it, so BUCKET_ROUTES seeds the store with a
+	// comma-separated list of logical=provider:physical[:region] entries.
+	for _, entry := range strings.Split(os.Getenv("BUCKET_ROUTES"), ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+
+		logical, target, ok := strings.Cut(entry, "=")
+		if !ok {
+			log.Printf("Ignoring malformed BUCKET_ROUTES entry %q: expected logical=provider:physical", entry)
+			continue
+		}
+
+		parts := strings.Split(target, ":")
+		if len(parts) < 2 {
+			log.Printf("Ignoring malformed BUCKET_ROUTES entry %q: expected provider:physical", entry)
+			continue
+		}
+
+		route := &BucketRoute{
+			LogicalName:  strings.TrimSpace(logical),
+			Provider:     CloudProvider(parts[0]),
+			PhysicalName: parts[1],
+			CreatedAt:    time.Now(),
+			UpdatedAt:    time.Now(),
+		}
+		if len(parts) > 2 {
+			route.Region = parts[2]
+		}
+
+		store.routes[route.LogicalName] = route
+		log.Printf("Seeded route %s -> %s/%s", route.LogicalName, route.Provider, route.PhysicalName)
+	}
+
+	return store
 }
 
 func (s *InMemoryRoutingStore) Get(ctx context.Context, logicalName string) (*BucketRoute, error) {

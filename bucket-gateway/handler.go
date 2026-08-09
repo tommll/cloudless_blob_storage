@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -275,11 +276,15 @@ func getPrincipalFromContext(ctx context.Context) *Principal {
 	return nil
 }
 
+// extractMetadata pulls S3 user metadata off the request. Only x-amz-meta-*
+// headers are user metadata; forwarding every header makes the backing store
+// reject the upload on names it reserves (Content-Type, Authorization, ...).
 func extractMetadata(r *http.Request) map[string]string {
 	metadata := make(map[string]string)
 	for key, values := range r.Header {
-		if len(values) > 0 {
-			metadata[key] = values[0]
+		name, ok := strings.CutPrefix(strings.ToLower(key), "x-amz-meta-")
+		if ok && name != "" && len(values) > 0 {
+			metadata[name] = values[0]
 		}
 	}
 	return metadata

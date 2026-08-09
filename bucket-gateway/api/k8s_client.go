@@ -27,8 +27,13 @@ func NewK8sClient() (*K8sClient, error) {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(storagev1alpha1.AddToScheme(scheme))
 
-	// Get Kubernetes config (in-cluster or from kubeconfig)
-	config := ctrl.GetConfigOrDie()
+	// Get Kubernetes config (in-cluster or from kubeconfig). GetConfig is used
+	// rather than GetConfigOrDie so that running outside a cluster surfaces an
+	// error to the caller instead of terminating the process.
+	config, err := ctrl.GetConfig()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load Kubernetes config: %w", err)
+	}
 
 	// Create client
 	k8sClient, err := client.New(config, client.Options{Scheme: scheme})

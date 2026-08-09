@@ -186,6 +186,43 @@ type AuthConfig struct{}
 type MetricsConfig struct{}
 
 func loadConfig() (*Config, error) {
-	// TODO: Implement configuration loading from env/file
-	return &Config{}, nil
+	// TODO: support a config file; environment variables are enough for local
+	// development and for the container image, which is configured the same way.
+	config := &Config{}
+
+	// AWS / S3-compatible (MinIO) provider is enabled by an access key pair.
+	if id := os.Getenv("AWS_ACCESS_KEY_ID"); id != "" {
+		config.CloudConfigs = append(config.CloudConfigs, cloud_provider.CloudConfig{
+			Provider:           cloud_provider.ProviderAWS,
+			AWSEndpoint:        os.Getenv("AWS_ENDPOINT"),
+			AWSRegion:          getEnvOrDefault("AWS_REGION", "us-east-1"),
+			AWSAccessKeyID:     id,
+			AWSSecretAccessKey: os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		})
+	}
+
+	// Azure provider is enabled by a storage account name.
+	if account := os.Getenv("AZURE_STORAGE_ACCOUNT"); account != "" {
+		config.CloudConfigs = append(config.CloudConfigs, cloud_provider.CloudConfig{
+			Provider:         cloud_provider.ProviderAzure,
+			AzureAccountName: account,
+			AzureAccountKey:  os.Getenv("AZURE_STORAGE_KEY"),
+			AzureEndpoint:    os.Getenv("AZURE_BLOB_ENDPOINT"),
+		})
+	}
+
+	// GCP provider is enabled by a project ID.
+	if project := os.Getenv("GCP_PROJECT_ID"); project != "" {
+		config.CloudConfigs = append(config.CloudConfigs, cloud_provider.CloudConfig{
+			Provider:           cloud_provider.ProviderGCP,
+			GCPProjectID:       project,
+			GCPCredentialsFile: os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"),
+		})
+	}
+
+	if len(config.CloudConfigs) == 0 {
+		log.Println("Warning: no cloud providers configured; every object request will fail")
+	}
+
+	return config, nil
 }
